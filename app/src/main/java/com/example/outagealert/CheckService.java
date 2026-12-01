@@ -72,7 +72,7 @@ public class CheckService extends Service {
         web.getSettings().setBlockNetworkImage(true);
         web.setWebViewClient(new WebViewClient());
         started = System.currentTimeMillis();
-        web.loadUrl(Prefs.url(discom)); /**web.loadUrl(URL);*/
+        web.loadUrl(Prefs.url(discom));
         handler.postDelayed(this::poll, 3000);
     }
 

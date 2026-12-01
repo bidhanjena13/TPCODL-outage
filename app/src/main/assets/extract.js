@@ -9,8 +9,10 @@
   var u = /Last Updated On\s*:\s*([0-9-]+ [0-9:]+)/i.exec(clean(document.body.textContent));
   if (u) out.updated = u[1];
 
+  // Covers every data table, whatever the second one is called for each DISCOM.
   document.querySelectorAll('table[id^="MainContent_GV_"]').forEach(function (table) {
-    var t = table.id === 'MainContent_GV_SurakshaKavach' ? ['Planned', 5, 6] : ['Additional', 5, 8];
+    var planned = table.id === 'MainContent_GV_SurakshaKavach';
+    var t = planned ? ['Planned', 5, 6] : ['Additional', 5, 8];
     if (!table.rows.length) return;
     out.tables++;
     var heads = Array.prototype.map.call(table.rows[0].cells, function (c) { return clean(c.textContent); });
@@ -19,7 +21,6 @@
       out.rows++;
       if (!key || cells.join(' | ').toLowerCase().indexOf(key) < 0) continue;
       out.matches.push({
-        //title: t[1] + ': ' + cells[t[2]] + ' @ ' + cells[t[3]],
         title: t[0] + ': ' + cells[t[1]] + ' @ ' + cells[t[2]],
         text: cells.map(function (v, n) { return v ? heads[n] + ': ' + v : ''; })
                    .filter(Boolean).join('\n')

@@ -8,6 +8,10 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Spinner;
 import android.provider.Settings;
 import android.widget.Button;
 import android.widget.EditText;
@@ -16,10 +20,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.Locale;
-import android.view.View;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
-import android.widget.Spinner;
 
 public class MainActivity extends Activity {
     private EditText keyword;
@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
         box.setPadding(pad, pad, pad, pad);
+
         TextView siteLabel = new TextView(this);
         siteLabel.setText("Website");
         box.addView(siteLabel);
@@ -49,6 +50,7 @@ public class MainActivity extends Activity {
             @Override public void onNothingSelected(AdapterView<?> parent) { }
         });
         box.addView(site);
+
         TextView label = new TextView(this);
         label.setText("Keyword");
         box.addView(label);
