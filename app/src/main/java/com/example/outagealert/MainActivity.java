@@ -16,6 +16,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.Locale;
+import android.view.View;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Spinner;
 
 public class MainActivity extends Activity {
     private EditText keyword;
@@ -29,7 +33,22 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
         box.setPadding(pad, pad, pad, pad);
-
+        TextView siteLabel = new TextView(this);
+        siteLabel.setText("Website");
+        box.addView(siteLabel);
+        Spinner site = new Spinner(this);
+        ArrayAdapter<String> names = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, Prefs.NAMES);
+        names.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        site.setAdapter(names);
+        site.setSelection(Prefs.discom(this));
+        site.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                Prefs.get(MainActivity.this).edit().putInt("discom", position).apply();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
+        box.addView(site);
         TextView label = new TextView(this);
         label.setText("Keyword");
         box.addView(label);

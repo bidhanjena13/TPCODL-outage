@@ -11,7 +11,7 @@
 
     <application
         android:label="Outage Alert"
-        android:icon="@android:drawable/ic_dialog_alert"
+        android:icon="@drawable/ic_launcher"
         android:theme="@android:style/Theme.DeviceDefault.Light">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>

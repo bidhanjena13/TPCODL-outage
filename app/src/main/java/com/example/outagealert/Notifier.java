@@ -15,7 +15,7 @@ final class Notifier {
         PendingIntent open = PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(c, channel)
-                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setSmallIcon(R.drawable.ic_stat_bolt)
                 .setContentIntent(open);
     }
 

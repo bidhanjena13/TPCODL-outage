@@ -22,7 +22,6 @@ import java.util.Date;
 
 /** Loads the page in a hidden WebView, searches the tables and reports the result. */
 public class CheckService extends Service {
-    private static final String URL = "https://kavach.tpodisha.com/Reports/PSDCases?discom=CODL";
     private static final int ATTEMPTS = 3;
     private static final long TIMEOUT_MS = 90_000;
 
@@ -31,6 +30,7 @@ public class CheckService extends Service {
     private PowerManager.WakeLock lock;
     private String script;
     private int attempt;
+    private int discom;
     private long started;
     private boolean running;
 
@@ -55,6 +55,7 @@ public class CheckService extends Service {
             for (int read; (read = in.read(buf)) > 0; ) bytes.write(buf, 0, read);
             script = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
             attempt = 0;
+            discom = Prefs.discom(this);
             load();
         } catch (IOException | RuntimeException e) {
             fail(e.getMessage());
@@ -71,7 +72,7 @@ public class CheckService extends Service {
         web.getSettings().setBlockNetworkImage(true);
         web.setWebViewClient(new WebViewClient());
         started = System.currentTimeMillis();
-        web.loadUrl(URL);
+        web.loadUrl(Prefs.url(discom)); /**web.loadUrl(URL);*/
         handler.postDelayed(this::poll, 3000);
     }
 
@@ -113,7 +114,7 @@ public class CheckService extends Service {
             all.append(row.getString("title")).append('\n').append(row.getString("text")).append("\n\n");
             if (i < 10) Notifier.show(this, 100 + i, row.getString("title"), row.getString("text"));
         }
-        String summary = m.length() + " match(es) for \"" + keyword + "\" in " + r.getInt("rows")
+        String summary = Prefs.NAMES[discom] + ": " + m.length() + " match(es) for \"" + keyword + "\" in " + r.getInt("rows")
                 + " rows. Site updated: " + updated;
         // A short summary is always sent, so silence never means "it did not run".
         Notifier.show(this, 1, m.length() == 0 ? "No match today" : "Keyword found", summary);
@@ -122,7 +123,7 @@ public class CheckService extends Service {
 
     private void fail(String why) {
         Notifier.show(this, 1, "Outage check FAILED", why);
-        finish("Check failed: " + why);
+        finish(Prefs.NAMES[discom] + " check failed: " + why);
     }
 
     private void finish(String result) {
