@@ -1,31 +1,97 @@
-(function (keyword) {
+(function (areas, today, tomorrow) {
   var clean = function (s) { return (s || '').replace(/\s+/g, ' ').trim(); };
   // The form button shows the real page has loaded (not an error or security check page).
   if (document.readyState !== 'complete' || !document.getElementById('MainContent_btn_show_data'))
     return { ready: false };
 
-  var key = clean(keyword).toLowerCase();
-  var out = { ready: true, tables: 0, rows: 0, updated: '', matches: [] };
+  var out = { ready: true, error: '', rows: 0, updated: '', names: [], matches: [] };
   var u = /Last Updated On\s*:\s*([0-9-]+ [0-9:]+)/i.exec(clean(document.body.textContent));
   if (u) out.updated = u[1];
 
-  // Covers every data table, whatever the second one is called for each DISCOM.
-  document.querySelectorAll('table[id^="MainContent_GV_"]').forEach(function (table) {
-    var planned = table.id === 'MainContent_GV_SurakshaKavach';
-    var t = planned ? ['Planned', 5, 6] : ['Additional', 5, 8];
-    if (!table.rows.length) return;
-    out.tables++;
-    var heads = Array.prototype.map.call(table.rows[0].cells, function (c) { return clean(c.textContent); });
-    for (var i = 1; i < table.rows.length; i++) {
-      var cells = Array.prototype.map.call(table.rows[i].cells, function (c) { return clean(c.textContent); });
-      out.rows++;
-      if (!key || cells.join(' | ').toLowerCase().indexOf(key) < 0) continue;
-      out.matches.push({
-        title: t[0] + ': ' + cells[t[1]] + ' @ ' + cells[t[2]],
-        text: cells.map(function (v, n) { return v ? heads[n] + ': ' + v : ''; })
-                   .filter(Boolean).join('\n')
-      });
+  // Only the planned outage table is used.
+  var table = document.getElementById('MainContent_GV_SurakshaKavach');
+  if (!table || !table.rows.length) { out.error = 'No planned outage table on the page.'; return out; }
+  var heads = Array.prototype.map.call(table.rows[0].cells, function (c) { return clean(c.textContent); });
+  var find = function (re) {
+    for (var i = 0; i < heads.length; i++) if (re.test(heads[i])) return i;
+    return -1;
+  };
+  var col = {
+    circle: find(/circle/i), division: find(/division/i), gss: find(/GSS/i),
+    feeder: find(/feeder/i), areas: find(/areas? affected/i),
+    from: find(/date of outage/i), to: find(/restoration/i)
+  };
+  var missing = Object.keys(col).filter(function (k) { return col[k] < 0; });
+  if (missing.length) { out.error = 'The table columns have changed: ' + missing.join(', '); return out; }
+
+  var months = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+  var when = function (s) {
+    var m = /(\d{1,2})-([A-Za-z]{3})-(\d{4})\s*(\d{1,2}:\d{2})?/.exec(s);
+    if (!m) return null;
+    var month = months.indexOf(m[2].toUpperCase()) + 1;
+    if (!month) return null;
+    return {
+      day: Number(m[3]) * 10000 + month * 100 + Number(m[1]),
+      date: ('0' + m[1]).slice(-2) + '-' + m[2].charAt(0).toUpperCase() + m[2].slice(1).toLowerCase(),
+      time: m[4] ? ('0' + m[4]).slice(-5) : ''
+    };
+  };
+
+  var seen = {};
+  var addName = function (name) {
+    name = name.replace(/^[\s.]+|[\s.]+$/g, '');
+    var key = name.toLowerCase();
+    if (name.length < 3 || !/[a-z]/i.test(name) || seen[key]) return;
+    seen[key] = true;
+    out.names.push(name);
+  };
+  var wanted = areas.map(function (a) { return { name: a, key: clean(a).toLowerCase() }; })
+                    .filter(function (a) { return a.key; });
+
+  for (var i = 1; i < table.rows.length; i++) {
+    var cells = Array.prototype.map.call(table.rows[i].cells, function (c) { return clean(c.textContent); });
+    if (cells.length < heads.length) continue;
+    out.rows++;
+
+    // Circle and feeder names with numbers are not suggested (they are still searched).
+    [cells[col.circle], cells[col.feeder]].forEach(function (v) { if (!/\d/.test(v)) addName(v); });
+    addName(cells[col.division]);
+    addName(cells[col.gss]);
+    cells[col.areas].split(',').forEach(addName);
+
+    var searched = [col.circle, col.division, col.gss, col.feeder, col.areas]
+        .map(function (n) { return cells[n].toLowerCase(); });
+    var hit = wanted.filter(function (a) {
+      return searched.some(function (v) { return v.indexOf(a.key) >= 0; });
+    }).map(function (a) { return a.name; });
+    if (!hit.length) continue;
+
+    var from = when(cells[col.from]), to = when(cells[col.to]);
+    // group: 0 tomorrow, 1 later or unreadable date, 2 today
+    var group = 1;
+    if (from) {
+      var last = to ? to.day : from.day;
+      if (from.day === tomorrow) group = 0;
+      else if (from.day <= today) {
+        if (last < today) continue; // already over
+        group = 2;
+      }
     }
+    var time = from ? from.time : '';
+    if (time && to && to.time) time += '–' + (to.day !== from.day ? to.date + ' ' : '') + to.time;
+    out.matches.push({
+      group: group,
+      sort: from ? from.day + ' ' + from.time : '99999999',
+      date: from ? from.date : cells[col.from],
+      time: time,
+      feeder: cells[col.feeder],
+      areas: hit.join(', '),
+      details: cells.map(function (v, n) { return v ? heads[n] + ': ' + v : ''; })
+                    .filter(Boolean).join('\n')
+    });
+  }
+  out.matches.sort(function (a, b) {
+    return a.group - b.group || (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0);
   });
   return out;
 })

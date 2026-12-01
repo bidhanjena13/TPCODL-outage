@@ -18,10 +18,17 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.DateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
 
-/** Loads the page in a hidden WebView, searches the tables and reports the result. */
+/** Loads the page in a hidden WebView, searches the planned outages and reports the result. */
 public class CheckService extends Service {
+    /** Quiet checks only refresh the area names and send no notification. */
+    static final String QUIET = "quiet";
     private static final int ATTEMPTS = 3;
     private static final long TIMEOUT_MS = 90_000;
 
@@ -33,6 +40,9 @@ public class CheckService extends Service {
     private int discom;
     private long started;
     private boolean running;
+    private boolean quiet;
+    private boolean again;
+    private boolean againQuiet;
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -44,23 +54,34 @@ public class CheckService extends Service {
         } else {
             startForeground(999, n);
         }
-        if (running) return START_NOT_STICKY;
+        boolean wantQuiet = i != null && i.getBooleanExtra(QUIET, false);
+        if (running) {
+            // Run once more afterwards, as the website or request may have changed.
+            againQuiet = wantQuiet && (!again || againQuiet);
+            again = true;
+            return START_NOT_STICKY;
+        }
         running = true;
+        quiet = wantQuiet;
         lock = getSystemService(PowerManager.class)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "outagealert:check");
-        lock.acquire(10 * 60_000L);
+        lock.acquire(15 * 60_000L);
         try (InputStream in = getAssets().open("extract.js")) {
             java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             for (int read; (read = in.read(buf)) > 0; ) bytes.write(buf, 0, read);
             script = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
-            attempt = 0;
-            discom = Prefs.discom(this);
-            load();
+            begin();
         } catch (IOException | RuntimeException e) {
             fail(e.getMessage());
         }
         return START_NOT_STICKY;
+    }
+
+    private void begin() {
+        attempt = 0;
+        discom = Prefs.discom(this);
+        load();
     }
 
     private void load() {
@@ -79,14 +100,21 @@ public class CheckService extends Service {
     private void poll() {
         final WebView current = web;
         if (current == null) return;
-        String call = script.trim() + "(" + JSONObject.quote(Prefs.keyword(this)) + ")";
+        String call = script.trim() + "(" + new JSONArray(Prefs.areas(this, discom)) + ","
+                + day(0) + "," + day(1) + ")";
         current.evaluateJavascript(call, value -> {
             if (current != web) return;
+            JSONObject result;
             try {
-                JSONObject result = new JSONObject(value);
-                if (result.getBoolean("ready")) { report(result); return; }
-            } catch (JSONException ignored) {
-                // Page not ready yet.
+                result = new JSONObject(value);
+                if (!result.getBoolean("ready")) return;
+            } catch (JSONException notReady) {
+                return;
+            }
+            try {
+                report(result);
+            } catch (JSONException e) {
+                fail("Could not read the page result.");
             }
         });
         handler.postDelayed(() -> {
@@ -98,38 +126,96 @@ public class CheckService extends Service {
         }, 3000);
     }
 
+    /** Date in India as yyyymmdd, offset by a number of days. */
+    private static int day(int offset) {
+        Calendar d = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata"), Locale.US);
+        d.add(Calendar.DAY_OF_YEAR, offset);
+        return d.get(Calendar.YEAR) * 10000 + (d.get(Calendar.MONTH) + 1) * 100 + d.get(Calendar.DAY_OF_MONTH);
+    }
+
     private void report(JSONObject r) throws JSONException {
         destroyWeb();
-        String keyword = Prefs.keyword(this);
-        String updated = r.getString("updated");
-        if (r.getInt("tables") == 0) {
-            fail("Page loaded but no table was found (site may have changed or has no data). Last updated: " + updated);
+        if (!r.getString("error").isEmpty()) { fail(r.getString("error")); return; }
+
+        JSONArray names = r.getJSONArray("names");
+        List<String> found = new ArrayList<>();
+        for (int i = 0; i < names.length(); i++) found.add(names.getString(i));
+        Prefs.setKnown(this, discom, Names.merge(Prefs.known(this, discom), found));
+
+        JSONArray m = r.getJSONArray("matches");
+        boolean noAreas = Prefs.areas(this, discom).isEmpty();
+        String status = "Checked " + now() + "\nSite updated: " + r.getString("updated");
+        if (noAreas) status += "\nNo areas selected.";
+        else if (m.length() == 0) status += "\nNo outage found for your areas.";
+        save(status, m);
+
+        if (!quiet) notifyResult(m, noAreas);
+        finish();
+    }
+
+    private void notifyResult(JSONArray m, boolean noAreas) throws JSONException {
+        String site = Prefs.NAMES[discom];
+        if (noAreas) {
+            Notifier.show(this, 1, site + ": no areas selected", "Open the app and add an area.");
             return;
         }
-        JSONArray m = r.getJSONArray("matches");
-        getSystemService(NotificationManager.class).cancelAll();
-        StringBuilder all = new StringBuilder();
+        if (m.length() == 0) {
+            Notifier.show(this, 1, site + ": no outage found", "Nothing listed for your areas.");
+            return;
+        }
+        String[] labels = {"Tomorrow", "Later", "Today"};
+        int[] count = new int[3];
+        StringBuilder text = new StringBuilder();
+        int shown = 0;
         for (int i = 0; i < m.length(); i++) {
             JSONObject row = m.getJSONObject(i);
-            all.append(row.getString("title")).append('\n').append(row.getString("text")).append("\n\n");
-            if (i < 10) Notifier.show(this, 100 + i, row.getString("title"), row.getString("text"));
+            int group = row.getInt("group");
+            count[group]++;
+            if (shown == i && text.length() < 700) {
+                text.append(labels[group]).append(", ").append(row.getString("date")).append(' ')
+                        .append(row.getString("time")).append("\nFeeder: ").append(row.getString("feeder"))
+                        .append("\nArea: ").append(row.getString("areas")).append("\n\n");
+                shown++;
+            }
         }
-        String summary = Prefs.NAMES[discom] + ": " + m.length() + " match(es) for \"" + keyword + "\" in " + r.getInt("rows")
-                + " rows. Site updated: " + updated;
-        // A short summary is always sent, so silence never means "it did not run".
-        Notifier.show(this, 1, m.length() == 0 ? "No match today" : "Keyword found", summary);
-        finish(summary + "\n\n" + all);
+        if (shown < m.length()) text.append('+').append(m.length() - shown).append(" more, open the app");
+        StringBuilder title = new StringBuilder(site + ":");
+        for (int g = 0; g < 3; g++) {
+            if (count[g] > 0) title.append(' ').append(count[g]).append(' ')
+                    .append(labels[g].toLowerCase(Locale.US)).append(',');
+        }
+        title.setLength(title.length() - 1);
+        Notifier.show(this, 1, title.toString(), text.toString().trim());
     }
 
     private void fail(String why) {
-        Notifier.show(this, 1, "Outage check FAILED", why);
-        finish(Prefs.NAMES[discom] + " check failed: " + why);
+        if (!quiet) Notifier.show(this, 1, Prefs.NAMES[discom] + " check FAILED", why);
+        save("Checked " + now() + "\nCheck failed: " + why, new JSONArray());
+        finish();
     }
 
-    private void finish(String result) {
-        String when = DateFormat.getDateTimeInstance().format(new Date());
-        Prefs.get(this).edit().putString("result", "Checked " + when + "\n" + result).apply();
-        stopSelf();
+    private static String now() {
+        return DateFormat.getDateTimeInstance().format(new Date());
+    }
+
+    private void save(String status, JSONArray matches) {
+        try {
+            Prefs.setResult(this, discom,
+                    new JSONObject().put("status", status).put("matches", matches).toString());
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void finish() {
+        if (again) {
+            again = false;
+            quiet = againQuiet;
+            begin();
+        } else {
+            running = false;
+            stopSelf();
+        }
     }
 
     private void destroyWeb() {
