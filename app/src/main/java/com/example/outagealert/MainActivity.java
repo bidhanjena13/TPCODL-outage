@@ -4,23 +4,32 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.TimePickerDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.WindowInsets;
+import android.view.inputmethod.EditorInfo;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
-import android.widget.Button;
 import android.widget.Filter;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -29,66 +38,98 @@ import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
+    private static final int ALERTS = 0, AREAS = 1, SETTINGS = 2;
+
+    private float dp;
+    private TextView title;
+    private final ScrollView[] pages = new ScrollView[3];
+    private final LinearLayout[] boxes = new LinearLayout[3];
+    private final TextView[] tabs = new TextView[3];
+    private TextView checkNow;
     private AutoCompleteTextView area;
-    private LinearLayout selected;
-    private LinearLayout results;
-    private Button time;
-    private int pad;
+    private FlowLayout chips;
+    private int tab = ALERTS;
     private final SharedPreferences.OnSharedPreferenceChangeListener listener = (p, k) -> refresh();
+
+    /** Applies the Light / Dark choice from Settings (default: follow the phone). */
+    @Override protected void attachBaseContext(Context base) {
+        int mode = base.getSharedPreferences("settings", MODE_PRIVATE).getInt("theme", 0);
+        if (mode != 0) {
+            Configuration c = new Configuration(base.getResources().getConfiguration());
+            c.uiMode = (c.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
+                    | (mode == 2 ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
+            base = base.createConfigurationContext(c);
+        }
+        super.attachBaseContext(base);
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        pad = (int) (16 * getResources().getDisplayMetrics().density);
-        LinearLayout box = column();
-        box.setPadding(pad, pad, pad, pad);
+        dp = getResources().getDisplayMetrics().density;
+        if (b != null) tab = b.getInt("tab", ALERTS);
 
-        label(box, "Website", true);
-        Spinner site = new Spinner(this);
-        ArrayAdapter<String> sites = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, Prefs.NAMES);
-        sites.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        site.setAdapter(sites);
-        site.setSelection(Prefs.discom(this));
-        site.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                Prefs.get(MainActivity.this).edit().putInt("discom", position).apply();
-                refresh();
-                // First visit to a website: fetch its names for the suggestions.
-                if (Prefs.known(MainActivity.this, position).isEmpty()) check(true);
-            }
-            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(getColor(R.color.bg));
+
+        title = new TextView(this);
+        title.setTextColor(0xFFFFFFFF);
+        title.setTextSize(18);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setBackgroundColor(getColor(R.color.header));
+        root.addView(title, new LinearLayout.LayoutParams(-1, -2));
+
+        FrameLayout content = new FrameLayout(this);
+        root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
+        for (int i = 0; i < 3; i++) {
+            pages[i] = new ScrollView(this);
+            boxes[i] = column();
+            boxes[i].setPadding(px(12), px(12), px(12), px(88));
+            pages[i].addView(boxes[i]);
+            content.addView(pages[i], new FrameLayout.LayoutParams(-1, -1));
+        }
+
+        checkNow = new TextView(this);
+        checkNow.setText("↻  Check now");
+        checkNow.setTextSize(14);
+        checkNow.setTypeface(Typeface.DEFAULT_BOLD);
+        checkNow.setTextColor(0xFF222222);
+        checkNow.setPadding(px(18), px(12), px(18), px(12));
+        checkNow.setBackground(rounded(getColor(R.color.accent), 28, 0, 0));
+        checkNow.setElevation(px(6));
+        checkNow.setOnClickListener(v -> startCheck());
+        FrameLayout.LayoutParams fab = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+        fab.setMargins(0, 0, px(14), px(14));
+        content.addView(checkNow, fab);
+
+        LinearLayout tabBar = new LinearLayout(this);
+        tabBar.setBackgroundColor(getColor(R.color.tab_bg));
+        String[] icons = {"⚡\nAlerts", "📍\nAreas", "⚙\nSettings"};
+        for (int i = 0; i < 3; i++) {
+            final int index = i;
+            tabs[i] = new TextView(this);
+            tabs[i].setText(icons[i]);
+            tabs[i].setTextSize(12);
+            tabs[i].setGravity(Gravity.CENTER);
+            tabs[i].setPadding(0, px(8), 0, px(8));
+            tabs[i].setOnClickListener(v -> selectTab(index));
+            tabBar.addView(tabs[i], new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        root.addView(tabBar, new LinearLayout.LayoutParams(-1, -2));
+
+        setContentView(root);
+        // The app draws behind the system bars on new Android versions, so leave room for them.
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            title.setPadding(px(16), px(14) + insets.getSystemWindowInsetTop(), px(16), px(14));
+            v.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
+            return insets;
         });
-        box.addView(site);
+        root.requestApplyInsets();
 
-        label(box, "Area", true);
-        area = new AutoCompleteTextView(this);
-        area.setSingleLine(true);
-        area.setHint("Type at least 3 letters");
-        area.setThreshold(Names.MIN_CHARS);
-        area.setAdapter(new Suggestions());
-        box.addView(area);
-        button(box, "+ Add", this::addArea);
-
-        label(box, "My areas (tap to remove)", true);
-        selected = column();
-        box.addView(selected);
-
-        time = button(box, "", () -> new TimePickerDialog(this, (v, h, m) -> {
-            Prefs.get(this).edit().putInt("hour", h).putInt("minute", m).apply();
-            Scheduler.scheduleNext(this);
-        }, Prefs.hour(this), Prefs.minute(this), false).show());
-        button(box, "Check now", () -> check(false));
-        button(box, "Battery settings", () ->
-                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)));
-
-        results = column();
-        results.setPadding(0, pad, 0, 0);
-        box.addView(results);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFitsSystemWindows(true);
-        scroll.addView(box);
-        setContentView(scroll);
+        buildAreasPage();
+        pullToRefresh(pages[ALERTS]);
+        selectTab(tab);
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -97,8 +138,183 @@ public class MainActivity extends Activity {
         Scheduler.scheduleNext(this);
     }
 
-    private void check(boolean quiet) {
-        startForegroundService(new Intent(this, CheckService.class).putExtra(CheckService.QUIET, quiet));
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("tab", tab);
+    }
+
+    // ---------------------------------------------------------------- tabs
+
+    private void selectTab(int index) {
+        tab = index;
+        for (int i = 0; i < 3; i++) {
+            pages[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
+            tabs[i].setTextColor(getColor(i == index ? R.color.tab_on : R.color.tab_off));
+            tabs[i].setTypeface(i == index ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        }
+        checkNow.setVisibility(index == ALERTS ? View.VISIBLE : View.GONE);
+        refresh();
+    }
+
+    private void refresh() {
+        if (boxes[ALERTS] == null) return;
+        int discom = Prefs.discom(this);
+        title.setText("⚡ Outage Alert · " + Prefs.NAMES[discom]);
+        showAlerts(discom);
+        showChips(discom);
+        showSettings();
+    }
+
+    private void startCheck() {
+        Toast.makeText(this, "Checking…", Toast.LENGTH_SHORT).show();
+        startForegroundService(new Intent(this, CheckService.class));
+    }
+
+    /** Dragging the Alerts page down from the top starts a check. */
+    private void pullToRefresh(ScrollView page) {
+        final float need = 90 * dp;
+        page.setOnTouchListener(new View.OnTouchListener() {
+            float startY;
+            boolean pulled;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startY = e.getY();
+                        pulled = false;
+                        break;
+                    case MotionEvent.ACTION_MOVE:
+                        if (page.getScrollY() == 0 && e.getY() - startY > need) pulled = true;
+                        break;
+                    case MotionEvent.ACTION_UP:
+                        if (pulled) startCheck();
+                        pulled = false;
+                        break;
+                    default:
+                        break;
+                }
+                return false;
+            }
+        });
+    }
+
+    // -------------------------------------------------------------- alerts
+
+    private void showAlerts(int discom) {
+        LinearLayout box = boxes[ALERTS];
+        box.removeAllViews();
+        boolean checking = Prefs.get(this).getBoolean("checking", false);
+        String saved = Prefs.result(this, discom);
+        String status = "No check yet for " + Prefs.NAMES[discom] + ". Tap Check now.";
+        JSONArray matches = new JSONArray();
+        if (!saved.isEmpty()) {
+            try {
+                JSONObject r = new JSONObject(saved);
+                status = r.getString("status");
+                matches = r.getJSONArray("matches");
+                if (matches.length() > 0) status += "\n" + matches.length() + " outage(s) found for your areas";
+            } catch (JSONException e) {
+                status = "Tap Check now to refresh.";
+            }
+        }
+        if (checking) status = "⏳ Checking the website…\n" + status;
+        boolean bad = status.contains("failed");
+        TextView box1 = text(status, 12, getColor(bad ? R.color.bad_text : R.color.ok_text), false);
+        box1.setPadding(px(12), px(10), px(12), px(10));
+        box1.setBackground(rounded(getColor(bad ? R.color.bad_bg : R.color.ok_bg), 12, 0, 0));
+        box.addView(box1, margins(0, 0, 0, 6));
+        TextView hint = text("↓ pull down to refresh", 11, getColor(R.color.muted), false);
+        hint.setGravity(Gravity.CENTER);
+        box.addView(hint, margins(0, 0, 0, 4));
+
+        String[] headings = {"TOMORROW", "LATER", "TODAY"};
+        int[] bands = {R.color.band_tomorrow, R.color.band_later, R.color.band_today};
+        int last = -1;
+        try {
+            for (int i = 0; i < matches.length(); i++) {
+                JSONObject row = matches.getJSONObject(i);
+                int group = row.getInt("group");
+                if (group != last) {
+                    TextView h = text(headings[group], 11, getColor(R.color.muted), true);
+                    box.addView(h, margins(0, 12, 0, 6));
+                }
+                last = group;
+                box.addView(card(row, getColor(bands[group])), margins(0, 0, 0, 8));
+            }
+        } catch (JSONException e) {
+            box.addView(text("Could not read the saved result. Tap Check now.", 12, getColor(R.color.muted), false));
+        }
+    }
+
+    private View card(JSONObject row, int band) throws JSONException {
+        LinearLayout card = new LinearLayout(this);
+        card.setBackground(rounded(getColor(R.color.card), 8, 0, 0));
+        card.setElevation(px(1));
+        View stripe = new View(this);
+        stripe.setBackgroundColor(band);
+        card.addView(stripe, new LinearLayout.LayoutParams(px(6), -1));
+
+        LinearLayout inner = column();
+        inner.setPadding(px(12), px(10), px(12), px(10));
+        TextView head = text(row.getString("date") + " · " + row.getString("time"), 14,
+                getColor(R.color.text), true);
+        inner.addView(head);
+        inner.addView(text(row.getString("feeder") + " · " + row.getString("areas"), 12,
+                getColor(R.color.muted), false));
+        TextView more = text("▾ tap for details", 11, getColor(R.color.muted), false);
+        inner.addView(more);
+        TextView details = text(row.getString("details"), 11, getColor(R.color.text), false);
+        details.setPadding(0, px(8), 0, 0);
+        details.setVisibility(View.GONE);
+        details.setTextIsSelectable(true);
+        inner.addView(details);
+        card.setOnClickListener(v -> {
+            boolean open = details.getVisibility() == View.VISIBLE;
+            details.setVisibility(open ? View.GONE : View.VISIBLE);
+            more.setText(open ? "▾ tap for details" : "▴ hide details");
+        });
+        card.addView(inner, new LinearLayout.LayoutParams(0, -2, 1f));
+        return card;
+    }
+
+    // --------------------------------------------------------------- areas
+
+    private void buildAreasPage() {
+        LinearLayout box = boxes[AREAS];
+        box.addView(text("Website", 12, getColor(R.color.text), true));
+        Spinner site = new Spinner(this);
+        ArrayAdapter<String> sites = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, Prefs.NAMES);
+        sites.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        site.setAdapter(sites);
+        site.setSelection(Prefs.discom(this));
+        site.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (Prefs.discom(MainActivity.this) != position) {
+                    Prefs.get(MainActivity.this).edit().putInt("discom", position).apply();
+                }
+                refresh();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
+        box.addView(site, margins(0, 0, 0, 8));
+
+        box.addView(text("Add area", 12, getColor(R.color.text), true));
+        area = new AutoCompleteTextView(this);
+        area.setSingleLine(true);
+        area.setHint("Type at least 3 letters");
+        area.setThreshold(Names.MIN_CHARS);
+        area.setAdapter(new Suggestions());
+        area.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        area.setOnEditorActionListener((v, action, event) -> { addArea(); return true; });
+        box.addView(area);
+        box.addView(text("Tip: a shorter word (e.g. \"sund\") also catches spelling variants.", 11,
+                getColor(R.color.muted), false), margins(0, 2, 0, 6));
+        TextView add = pill("+ Add", this::addArea);
+        box.addView(add, margins(0, 0, 0, 12));
+
+        box.addView(text("My areas (tap ✕ or swipe to remove)", 12, getColor(R.color.text), true));
+        chips = new FlowLayout(this);
+        box.addView(chips, margins(0, 6, 0, 0));
     }
 
     private void addArea() {
@@ -118,55 +334,105 @@ public class MainActivity extends Activity {
         refresh();
     }
 
-    private void refresh() {
-        if (selected == null || results == null || time == null) return;
-        int h = Prefs.hour(this);
-        time.setText(String.format(Locale.US, "Daily check at %d:%02d %s (tap to change)",
-                h % 12 == 0 ? 12 : h % 12, Prefs.minute(this), h < 12 ? "AM" : "PM"));
-
-        int discom = Prefs.discom(this);
-        selected.removeAllViews();
+    private void showChips(int discom) {
+        chips.removeAllViews();
         List<String> areas = Prefs.areas(this, discom);
-        if (areas.isEmpty()) label(selected, "None yet", false);
+        if (areas.isEmpty()) {
+            chips.addView(text("None yet for " + Prefs.NAMES[discom], 12, getColor(R.color.muted), false));
+        }
         for (String name : areas) {
-            button(selected, name + "  ✕", () -> {
+            chips.addView(chip(name, () -> {
                 List<String> now = Prefs.areas(this, discom);
                 now.remove(name);
                 Prefs.setAreas(this, discom, now);
                 refresh();
-            });
+            }));
         }
-        showResults(discom);
     }
 
-    private void showResults(int discom) {
-        results.removeAllViews();
-        String saved = Prefs.result(this, discom);
-        if (saved.isEmpty()) { label(results, "No check yet.", false); return; }
-        try {
-            JSONObject r = new JSONObject(saved);
-            label(results, r.getString("status"), false);
-            JSONArray m = r.getJSONArray("matches");
-            String[] headings = {"TOMORROW", "LATER", "TODAY"};
-            int last = -1;
-            for (int i = 0; i < m.length(); i++) {
-                JSONObject row = m.getJSONObject(i);
-                int group = row.getInt("group");
-                if (group != last) label(results, "\n" + headings[group], true);
-                last = group;
-                String details = row.getString("details");
-                TextView line = label(results, row.getString("date") + " " + row.getString("time")
-                        + "\n" + row.getString("feeder") + "  (" + row.getString("areas") + ")", false);
-                line.setPadding(0, pad / 2, 0, pad / 2);
-                line.setOnClickListener(v -> new AlertDialog.Builder(this)
-                        .setMessage(details)
-                        .setPositiveButton("Close", null)
-                        .show());
+    private TextView chip(String name, Runnable remove) {
+        TextView t = text(name + "  ✕", 13, getColor(R.color.text), false);
+        t.setPadding(px(12), px(7), px(12), px(7));
+        t.setBackground(rounded(getColor(R.color.chip_bg), 16, 1, getColor(R.color.accent)));
+        final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
+        t.setOnTouchListener(new View.OnTouchListener() {
+            float downX;
+            boolean dragging;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                float dx = e.getRawX() - downX;
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = e.getRawX();
+                        dragging = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (Math.abs(dx) > slop) {
+                            dragging = true;
+                            v.getParent().requestDisallowInterceptTouchEvent(true);
+                            v.setTranslationX(dx);
+                            v.setAlpha(Math.max(0.2f, 1f - Math.abs(dx) / (v.getWidth() * 1.5f)));
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        if (dragging && Math.abs(dx) > v.getWidth() * 0.5f) remove.run();
+                        else if (!dragging && e.getX() > v.getWidth() * 0.6f) remove.run();
+                        else reset(v);
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        reset(v);
+                        return true;
+                    default:
+                        return false;
+                }
             }
-        } catch (JSONException e) {
-            label(results, "Tap Check now to refresh.", false);
-        }
+            private void reset(View v) { v.animate().translationX(0).alpha(1f).setDuration(150).start(); }
+        });
+        return t;
     }
+
+    // ------------------------------------------------------------ settings
+
+    private void showSettings() {
+        LinearLayout box = boxes[SETTINGS];
+        box.removeAllViews();
+        int h = Prefs.hour(this);
+        String time = String.format(Locale.US, "%d:%02d %s", h % 12 == 0 ? 12 : h % 12,
+                Prefs.minute(this), h < 12 ? "AM" : "PM");
+        row(box, "Daily check time", time + " · " + Prefs.NAMES[Prefs.discom(this)] + " only", "Change",
+                () -> new TimePickerDialog(this, (v, hh, mm) -> {
+                    Prefs.get(this).edit().putInt("hour", hh).putInt("minute", mm).apply();
+                    Scheduler.scheduleNext(this);
+                }, Prefs.hour(this), Prefs.minute(this), false).show());
+        String[] themes = {"Follow phone", "Light", "Dark"};
+        int mode = Prefs.get(this).getInt("theme", 0);
+        row(box, "Theme", themes[mode], "Change", () ->
+                new AlertDialog.Builder(this).setItems(themes, (d, which) -> {
+                    Prefs.get(this).edit().putInt("theme", which).apply();
+                    recreate();
+                }).show());
+        row(box, "Battery", "Set to unrestricted so the daily check runs", "Open", () ->
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)));
+        row(box, "Notifications", "Allow alerts from this app", "Open", () ->
+                startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
+    }
+
+    private void row(LinearLayout box, String name, String sub, String button, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(px(12), px(12), px(12), px(12));
+        row.setBackground(rounded(getColor(R.color.card), 12, 0, 0));
+        LinearLayout labels = column();
+        labels.addView(text(name, 14, getColor(R.color.text), true));
+        labels.addView(text(sub, 12, getColor(R.color.muted), false));
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(pill(button, action));
+        box.addView(row, margins(0, 0, 0, 8));
+    }
+
+    // ------------------------------------------------------------- helpers
+
+    private int px(float v) { return Math.round(v * dp); }
 
     private LinearLayout column() {
         LinearLayout l = new LinearLayout(this);
@@ -174,21 +440,36 @@ public class MainActivity extends Activity {
         return l;
     }
 
-    private TextView label(LinearLayout box, String text, boolean bold) {
+    private TextView text(String s, float size, int color, boolean bold) {
         TextView t = new TextView(this);
-        t.setText(text);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(color);
         if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-        box.addView(t);
         return t;
     }
 
-    private Button button(LinearLayout box, String text, Runnable action) {
-        Button b = new Button(this);
-        b.setAllCaps(false);
-        b.setText(text);
-        b.setOnClickListener(v -> action.run());
-        box.addView(b);
-        return b;
+    private TextView pill(String s, Runnable action) {
+        TextView t = text(s, 13, getColor(R.color.button_text), true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(px(16), px(9), px(16), px(9));
+        t.setBackground(rounded(getColor(R.color.button), 18, 0, 0));
+        t.setOnClickListener(v -> action.run());
+        return t;
+    }
+
+    private GradientDrawable rounded(int fill, float radiusDp, int strokeDp, int stroke) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(px(radiusDp));
+        if (strokeDp > 0) d.setStroke(px(strokeDp), stroke);
+        return d;
+    }
+
+    private LinearLayout.LayoutParams margins(int l, int t, int r, int b) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.setMargins(px(l), px(t), px(r), px(b));
+        return p;
     }
 
     /** Suggestion list that matches anywhere in a name, ignoring case. */

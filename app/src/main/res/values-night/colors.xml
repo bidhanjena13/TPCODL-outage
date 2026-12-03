@@ -1,0 +1,17 @@
+<resources>
+    <color name="bg">#15181D</color>
+    <color name="card">#1E2229</color>
+    <color name="text">#E8E8E8</color>
+    <color name="muted">#AAAAAA</color>
+    <color name="ok_bg">#1F3A2A</color>
+    <color name="ok_text">#9FE0B4</color>
+    <color name="bad_bg">#3A1F1F</color>
+    <color name="bad_text">#F0A0A0</color>
+    <color name="chip_bg">#3A3320</color>
+    <color name="tab_bg">#1E2229</color>
+    <color name="tab_on">#FFC107</color>
+    <color name="tab_off">#888888</color>
+    <color name="button">#FFC107</color>
+    <color name="button_text">#222222</color>
+    <color name="divider">#333333</color>
+</resources>

@@ -13,8 +13,7 @@
 
 ## First run
 - Allow notifications.
-- Choose the website. Wait a little for area names to load (or tap Check now).
-- Type 3 letters, pick or finish the name, tap + Add. Repeat for each area.
-- Tap Battery settings and set Outage Alert to unrestricted / not optimised.
-- Tap Check now to test.
+- Areas tab: choose the website, type 3 letters, pick or finish the name, tap + Add.
+- Settings tab: set the time, and open Battery to set the app to unrestricted.
+- Alerts tab: tap Check now (or pull down) to test.
 - Do not "Force stop" the app; that cancels the daily check until you open it again.

@@ -39,9 +39,10 @@
 
   var seen = {};
   var addName = function (name) {
-    name = name.replace(/^[\s.]+|[\s.]+$/g, '');
+    name = name.replace(/\([^)]*$/, '').replace(/^[\s.]+|[\s.]+$/g, '');
     var key = name.toLowerCase();
-    if (name.length < 3 || !/[a-z]/i.test(name) || seen[key]) return;
+    // Short codes such as MV-79 or P056 are not useful as suggestions.
+    if (name.length < 3 || !/[a-z]/i.test(name) || /^[A-Za-z]{1,3}[-\s]?\d+$/.test(name) || seen[key]) return;
     seen[key] = true;
     out.names.push(name);
   };
@@ -57,7 +58,8 @@
     [cells[col.circle], cells[col.feeder]].forEach(function (v) { if (!/\d/.test(v)) addName(v); });
     addName(cells[col.division]);
     addName(cells[col.gss]);
-    cells[col.areas].split(',').forEach(addName);
+    // Some websites number the areas ("1. ABC 2.DEF"); treat the numbers as separators.
+    cells[col.areas].replace(/(^|[\s.,])\d{1,2}\s*[.)]\s*(?=[A-Za-z])/g, ',').split(',').forEach(addName);
 
     var searched = [col.circle, col.division, col.gss, col.feeder, col.areas]
         .map(function (n) { return cells[n].toLowerCase(); });

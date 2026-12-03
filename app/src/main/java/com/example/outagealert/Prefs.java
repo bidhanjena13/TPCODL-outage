@@ -4,6 +4,10 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONException;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -26,7 +30,29 @@ final class Prefs {
     static void setAreas(Context c, int discom, List<String> v) { put(c, "areas_" + CODES[discom], v); }
 
     /** Every name seen on a website so far, used for suggestions. */
-    static List<String> known(Context c, int discom) { return list(c, "known_" + CODES[discom]); }
+    static List<String> known(Context c, int discom) {
+        List<String> stored = list(c, "known_" + CODES[discom]);
+        String flag = "starter3_" + CODES[discom];
+        if (get(c).getBoolean(flag, false)) return stored;
+        // First use of this version: add the built-in starter names once.
+        List<String> merged = Names.merge(stored, starter(c, discom));
+        setKnown(c, discom, merged);
+        get(c).edit().putBoolean(flag, true).apply();
+        return merged;
+    }
+
+    private static List<String> starter(Context c, int discom) {
+        List<String> out = new ArrayList<>();
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(
+                c.getAssets().open("starter_" + CODES[discom] + ".txt"), StandardCharsets.UTF_8))) {
+            for (String line; (line = in.readLine()) != null; ) {
+                if (!line.trim().isEmpty()) out.add(line.trim());
+            }
+        } catch (IOException ignored) {
+            // No starter list: names are learned from the website instead.
+        }
+        return out;
+    }
     static void setKnown(Context c, int discom, List<String> v) { put(c, "known_" + CODES[discom], v); }
 
     static String result(Context c, int discom) { return get(c).getString("result_" + CODES[discom], ""); }

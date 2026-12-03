@@ -63,6 +63,7 @@ public class CheckService extends Service {
         }
         running = true;
         quiet = wantQuiet;
+        Prefs.get(this).edit().putBoolean("checking", true).apply();
         lock = getSystemService(PowerManager.class)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "outagealert:check");
         lock.acquire(15 * 60_000L);
@@ -214,6 +215,7 @@ public class CheckService extends Service {
             begin();
         } else {
             running = false;
+            Prefs.get(this).edit().putBoolean("checking", false).apply();
             stopSelf();
         }
     }
@@ -228,6 +230,7 @@ public class CheckService extends Service {
         handler.removeCallbacksAndMessages(null);
         destroyWeb();
         running = false;
+        Prefs.get(this).edit().putBoolean("checking", false).apply();
         if (lock != null && lock.isHeld()) lock.release();
         super.onDestroy();
     }

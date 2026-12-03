@@ -1,0 +1,22 @@
+<resources>
+    <color name="bg">#F6F7F9</color>
+    <color name="card">#FFFFFF</color>
+    <color name="text">#1B1B1B</color>
+    <color name="muted">#666666</color>
+    <color name="header">#0D2B52</color>
+    <color name="accent">#FFC107</color>
+    <color name="band_tomorrow">#E53935</color>
+    <color name="band_later">#FB8C00</color>
+    <color name="band_today">#9E9E9E</color>
+    <color name="ok_bg">#E7F3EA</color>
+    <color name="ok_text">#235C35</color>
+    <color name="bad_bg">#FDE7E7</color>
+    <color name="bad_text">#8A1C1C</color>
+    <color name="chip_bg">#FFF3CD</color>
+    <color name="tab_bg">#FFFFFF</color>
+    <color name="tab_on">#0D2B52</color>
+    <color name="tab_off">#777777</color>
+    <color name="button">#0D2B52</color>
+    <color name="button_text">#FFFFFF</color>
+    <color name="divider">#DDDDDD</color>
+</resources>
