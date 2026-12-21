@@ -18,10 +18,11 @@ Tap an outage to see the full details from the website.
 Light and dark mode.
 Honest alerts: you're also told when nothing was found or when a check failed, so silence never means it didn't run.
 
-#Privacy
+Privacy
+
 Your areas and settings stay on your phone. The app has no account, no ads and no server. It only loads the public outage page, the way a browser would.
 
-#Good to know
+Good to know
 
 It needs an internet connection and a phone that's on at check time.
 Set the app to "unrestricted" in battery settings, so Android doesn't stop the daily checks.
