@@ -8,6 +8,7 @@
     <color name="band_tomorrow">#E53935</color>
     <color name="band_later">#FB8C00</color>
     <color name="band_today">#9E9E9E</color>
+    <color name="band_emergency">#8E24AA</color>
     <color name="ok_bg">#E7F3EA</color>
     <color name="ok_text">#235C35</color>
     <color name="bad_bg">#FDE7E7</color>

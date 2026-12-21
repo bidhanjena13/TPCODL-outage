@@ -25,6 +25,11 @@ final class Prefs {
     static int hour(Context c) { return get(c).getInt("hour", 18); }
     static int minute(Context c) { return get(c).getInt("minute", 0); }
 
+    /** Optional morning check, on by default at 8:00 AM, for same-day emergency outages. */
+    static boolean morningOn(Context c) { return get(c).getBoolean("am_on", true); }
+    static int morningHour(Context c) { return get(c).getInt("am_hour", 8); }
+    static int morningMinute(Context c) { return get(c).getInt("am_minute", 0); }
+
     /** The areas the user selected, kept separately for each website. */
     static List<String> areas(Context c, int discom) { return list(c, "areas_" + CODES[discom]); }
     static void setAreas(Context c, int discom, List<String> v) { put(c, "areas_" + CODES[discom], v); }

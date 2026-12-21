@@ -102,7 +102,7 @@ public class CheckService extends Service {
         final WebView current = web;
         if (current == null) return;
         String call = script.trim() + "(" + new JSONArray(Prefs.areas(this, discom)) + ","
-                + day(0) + "," + day(1) + ")";
+                + day(0) + "," + day(1) + "," + nowMinutes() + ")";
         current.evaluateJavascript(call, value -> {
             if (current != web) return;
             JSONObject result;
@@ -134,6 +134,12 @@ public class CheckService extends Service {
         return d.get(Calendar.YEAR) * 10000 + (d.get(Calendar.MONTH) + 1) * 100 + d.get(Calendar.DAY_OF_MONTH);
     }
 
+    /** Minutes since midnight in India. */
+    private static int nowMinutes() {
+        Calendar d = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata"), Locale.US);
+        return d.get(Calendar.HOUR_OF_DAY) * 60 + d.get(Calendar.MINUTE);
+    }
+
     private void report(JSONObject r) throws JSONException {
         destroyWeb();
         if (!r.getString("error").isEmpty()) { fail(r.getString("error")); return; }
@@ -146,6 +152,8 @@ public class CheckService extends Service {
         JSONArray m = r.getJSONArray("matches");
         boolean noAreas = Prefs.areas(this, discom).isEmpty();
         String status = "Checked " + now() + "\nSite updated: " + r.getString("updated");
+        String note = r.optString("note", "");
+        if (!note.isEmpty()) status += "\n" + note;
         if (noAreas) status += "\nNo areas selected.";
         else if (m.length() == 0) status += "\nNo outage found for your areas.";
         save(status, m);
@@ -164,8 +172,8 @@ public class CheckService extends Service {
             Notifier.show(this, 1, site + ": no outage found", "Nothing listed for your areas.");
             return;
         }
-        String[] labels = {"Tomorrow", "Later", "Today"};
-        int[] count = new int[3];
+        String[] labels = {"Tomorrow", "Later", "Today", "Emergency"};
+        int[] count = new int[4];
         StringBuilder text = new StringBuilder();
         int shown = 0;
         for (int i = 0; i < m.length(); i++) {
@@ -181,7 +189,7 @@ public class CheckService extends Service {
         }
         if (shown < m.length()) text.append('+').append(m.length() - shown).append(" more, open the app");
         StringBuilder title = new StringBuilder(site + ":");
-        for (int g = 0; g < 3; g++) {
+        for (int g = 0; g < 4; g++) {
             if (count[g] > 0) title.append(' ').append(count[g]).append(' ')
                     .append(labels[g].toLowerCase(Locale.US)).append(',');
         }

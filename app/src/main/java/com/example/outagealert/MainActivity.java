@@ -25,6 +25,7 @@ import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
 import android.widget.Filter;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
@@ -41,7 +42,8 @@ public class MainActivity extends Activity {
     private static final int ALERTS = 0, AREAS = 1, SETTINGS = 2;
 
     private float dp;
-    private TextView title;
+    private LinearLayout headerBar;
+    private TextView siteLabel;
     private final ScrollView[] pages = new ScrollView[3];
     private final LinearLayout[] boxes = new LinearLayout[3];
     private final TextView[] tabs = new TextView[3];
@@ -72,13 +74,24 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(getColor(R.color.bg));
 
-        title = new TextView(this);
-        title.setTextColor(0xFFFFFFFF);
-        title.setTextSize(18);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setGravity(Gravity.CENTER_VERTICAL);
-        title.setBackgroundColor(getColor(R.color.header));
-        root.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        headerBar = new LinearLayout(this);
+        headerBar.setGravity(Gravity.CENTER_VERTICAL);
+        headerBar.setBackgroundColor(getColor(R.color.accent));
+        ImageView pin = new ImageView(this);
+        pin.setImageResource(R.drawable.ic_pin);
+        headerBar.addView(pin, new LinearLayout.LayoutParams(px(30), px(40)));
+        LinearLayout names = column();
+        names.setPadding(px(10), 0, 0, 0);
+        TextView small = text("ODISHA", 11, getColor(R.color.header), true);
+        small.setLetterSpacing(0.15f);
+        names.addView(small);
+        names.addView(text("Outage Alert", 19, getColor(R.color.header), true));
+        headerBar.addView(names, new LinearLayout.LayoutParams(0, -2, 1f));
+        siteLabel = text("", 12, getColor(R.color.accent), true);
+        siteLabel.setPadding(px(10), px(4), px(10), px(4));
+        siteLabel.setBackground(rounded(getColor(R.color.header), 12, 0, 0));
+        headerBar.addView(siteLabel);
+        root.addView(headerBar, new LinearLayout.LayoutParams(-1, -2));
 
         FrameLayout content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -121,7 +134,7 @@ public class MainActivity extends Activity {
         setContentView(root);
         // The app draws behind the system bars on new Android versions, so leave room for them.
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            title.setPadding(px(16), px(14) + insets.getSystemWindowInsetTop(), px(16), px(14));
+            headerBar.setPadding(px(14), px(10) + insets.getSystemWindowInsetTop(), px(14), px(10));
             v.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
             return insets;
         });
@@ -159,7 +172,7 @@ public class MainActivity extends Activity {
     private void refresh() {
         if (boxes[ALERTS] == null) return;
         int discom = Prefs.discom(this);
-        title.setText("⚡ Outage Alert · " + Prefs.NAMES[discom]);
+        siteLabel.setText(Prefs.NAMES[discom]);
         showAlerts(discom);
         showChips(discom);
         showSettings();
@@ -226,8 +239,8 @@ public class MainActivity extends Activity {
         hint.setGravity(Gravity.CENTER);
         box.addView(hint, margins(0, 0, 0, 4));
 
-        String[] headings = {"TOMORROW", "LATER", "TODAY"};
-        int[] bands = {R.color.band_tomorrow, R.color.band_later, R.color.band_today};
+        String[] headings = {"TOMORROW", "LATER", "TODAY", "EMERGENCY (today)"};
+        int[] bands = {R.color.band_tomorrow, R.color.band_later, R.color.band_today, R.color.band_emergency};
         int last = -1;
         try {
             for (int i = 0; i < matches.length(); i++) {
@@ -395,14 +408,25 @@ public class MainActivity extends Activity {
     private void showSettings() {
         LinearLayout box = boxes[SETTINGS];
         box.removeAllViews();
-        int h = Prefs.hour(this);
-        String time = String.format(Locale.US, "%d:%02d %s", h % 12 == 0 ? 12 : h % 12,
-                Prefs.minute(this), h < 12 ? "AM" : "PM");
-        row(box, "Daily check time", time + " · " + Prefs.NAMES[Prefs.discom(this)] + " only", "Change",
+        String site = Prefs.NAMES[Prefs.discom(this)] + " only";
+        row(box, "Evening check", fmt(Prefs.hour(this), Prefs.minute(this)) + " · " + site, "Change",
                 () -> new TimePickerDialog(this, (v, hh, mm) -> {
                     Prefs.get(this).edit().putInt("hour", hh).putInt("minute", mm).apply();
                     Scheduler.scheduleNext(this);
                 }, Prefs.hour(this), Prefs.minute(this), false).show());
+        boolean am = Prefs.morningOn(this);
+        row(box, "Morning check", (am ? "On" : "Off") + " · catches emergency outages",
+                am ? "Turn off" : "Turn on", () -> {
+                    Prefs.get(this).edit().putBoolean("am_on", !am).apply();
+                    Scheduler.scheduleNext(this);
+                });
+        if (am) {
+            row(box, "Morning check time", fmt(Prefs.morningHour(this), Prefs.morningMinute(this)), "Change",
+                    () -> new TimePickerDialog(this, (v, hh, mm) -> {
+                        Prefs.get(this).edit().putInt("am_hour", hh).putInt("am_minute", mm).apply();
+                        Scheduler.scheduleNext(this);
+                    }, Prefs.morningHour(this), Prefs.morningMinute(this), false).show());
+        }
         String[] themes = {"Follow phone", "Light", "Dark"};
         int mode = Prefs.get(this).getInt("theme", 0);
         row(box, "Theme", themes[mode], "Change", () ->
@@ -415,6 +439,10 @@ public class MainActivity extends Activity {
         row(box, "Notifications", "Allow alerts from this app", "Open", () ->
                 startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                         .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
+    }
+
+    private static String fmt(int h, int m) {
+        return String.format(Locale.US, "%d:%02d %s", h % 12 == 0 ? 12 : h % 12, m, h < 12 ? "AM" : "PM");
     }
 
     private void row(LinearLayout box, String name, String sub, String button, Runnable action) {
