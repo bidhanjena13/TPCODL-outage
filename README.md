@@ -1,13 +1,14 @@
+##Odisha Outage Alert
 Odisha Outage Alert checks the published power outage lists for you and sends a notification when one of your areas is affected, so you don't have to open the website every day.
 
-What it does
+#What it does
 
 Reads the planned outage list for your chosen distribution company (TPCODL, TPNODL, TPWODL or TPSODL).
 Alerts you when your areas appear, with the date, time and feeder.
 Lists tomorrow's outages first, then later dates, then today's.
 Also checks the Additional Outage table for same-day emergency shutdowns, and hides ones that have already ended.
 
-Features
+#Features
 
 Several areas: add as many as you like for each website.
 Smart suggestions: type 3 letters and pick from a list of area, feeder, division and substation names. Capitals don't matter, and you can type your own.
@@ -17,10 +18,10 @@ Tap an outage to see the full details from the website.
 Light and dark mode.
 Honest alerts: you're also told when nothing was found or when a check failed, so silence never means it didn't run.
 
-Privacy
+#Privacy
 Your areas and settings stay on your phone. The app has no account, no ads and no server. It only loads the public outage page, the way a browser would.
 
-Good to know
+#Good to know
 
 It needs an internet connection and a phone that's on at check time.
 Set the app to "unrestricted" in battery settings, so Android doesn't stop the daily checks.
